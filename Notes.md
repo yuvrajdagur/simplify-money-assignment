@@ -10,3 +10,5 @@ Still missing: saved offline data and a retry button.
 - Own-account transfers are not spending or income.
 - Refunds count as income because that matches the checkpoint. I am not sure this is best for a user.
 - Pending payments are shown but not counted.
+
+"I show the saved copy first, then update. A failed update never removes what's on screen. I download everything again each time, which is simple but slow. With more time I'd fetch only the changes."
