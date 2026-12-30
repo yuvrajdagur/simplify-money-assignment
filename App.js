@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { FlatList, Pressable, Text, View } from 'react-native';
+import { FlatList, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
 
 const API = 'http://192.168.1.19:4010';
 
@@ -18,6 +18,8 @@ function tidy(t) {
   const time = old ? t.txn_time * 1000 : Date.parse(t.occurred_at);
   return {
     id: t.id,
+    raw: t, // everything the bank sent, for the details screen
+    account: old ? t.account : t.account_id.replace('acc_', ''),
     time,
     // Month in Indian time (UTC + 5 hours 30 minutes)
     month: new Date(time + 19800000).toISOString().slice(0, 7),
@@ -92,10 +94,18 @@ function totals(list) {
 const NAMES = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const label = m => NAMES[Number(m.slice(5)) - 1] + ' ' + m.slice(0, 4);
 
+// Date and time in Indian time, like 9 Oct 2026, 19:12
+function when(time) {
+  const d = new Date(time + 19800000).toISOString();
+  return Number(d.slice(8, 10)) + ' ' + label(d.slice(0, 7)) + ', ' + d.slice(11, 16);
+}
+
 export default function App() {
   const [items, setItems] = useState([]);
   const [message, setMessage] = useState('Loading...');
   const [index, setIndex] = useState(0); // 0 = newest month
+  const [search, setSearch] = useState('');
+  const [selected, setSelected] = useState(null); // the tapped payment
 
   useEffect(() => {
     loadAll()
@@ -105,13 +115,26 @@ export default function App() {
 
   const months = [...new Set(items.map(t => t.month))];
   const month = months[index];
-  const shown = items.filter(t => t.month === month);
-  const { spent, earned } = totals(shown);
+  const inMonth = items.filter(t => t.month === month);
+  const { spent, earned } = totals(inMonth);
+  // Search looks through all months, by shop name
+  const words = search.trim().toLowerCase();
+  const shown = words
+    ? items.filter(t => t.merchant.toLowerCase().includes(words))
+    : inMonth;
 
   return (
     <View style={{ flex: 1, paddingTop: 50, paddingHorizontal: 16 }}>
       <Text>{message}</Text>
-      {month && (
+      <TextInput
+        value={search}
+        onChangeText={setSearch}
+        placeholder="Search shop name (all months)"
+        placeholderTextColor="#777"
+        style={{ borderWidth: 1, borderRadius: 8, padding: 10, marginTop: 10, color: '#000' }}
+      />
+      {words !== '' && <Text style={{ paddingVertical: 8 }}>{shown.length} results</Text>}
+      {month && words === '' && (
         <View style={{ paddingVertical: 12 }}>
           <View style={{ flexDirection: 'row', justifyContent: 'space-between' }}>
             <Pressable onPress={() => setIndex(Math.min(index + 1, months.length - 1))}>
@@ -127,20 +150,41 @@ export default function App() {
         </View>
       )}
       <FlatList
-        key={month}
+        key={words ? 'search' : month}
         data={shown}
         keyExtractor={t => t.id}
         renderItem={({ item }) => (
-          <View style={{ paddingVertical: 10 }}>
+          <Pressable onPress={() => setSelected(item)} style={{ paddingVertical: 10 }}>
             <Text>{item.merchant}</Text>
+            <Text style={{ color: '#666' }}>{when(item.time)}</Text>
             <Text>
               {item.isDebit ? '- ' : '+ '}{money(item.paise)}
               {item.ownTransfer ? ' · Own transfer' : ''}
               {item.status === 'PENDING' ? ' · Pending' : ''}
             </Text>
-          </View>
+          </Pressable>
         )}
       />
+      <Modal visible={selected !== null} animationType="slide" onRequestClose={() => setSelected(null)}>
+        {selected && (
+          <ScrollView style={{ backgroundColor: '#fff' }} contentContainerStyle={{ padding: 20, paddingTop: 50 }}>
+            <Pressable onPress={() => setSelected(null)}>
+              <Text style={{ paddingVertical: 12 }}>◀ Back</Text>
+            </Pressable>
+            <Text style={{ fontSize: 20, fontWeight: 'bold' }}>{selected.merchant}</Text>
+            <Text style={{ fontSize: 20 }}>{selected.isDebit ? '- ' : '+ '}{money(selected.paise)}</Text>
+            <Text>{when(selected.time)}</Text>
+            <Text>Account ending {selected.account}</Text>
+            <Text>{selected.ownTransfer ? 'Own transfer (not counted)' : ''}</Text>
+            <Text style={{ fontWeight: 'bold', paddingVertical: 12 }}>Everything the bank sent</Text>
+            {Object.entries(selected.raw).map(([name, value]) => (
+              <Text key={name} style={{ paddingVertical: 2 }}>
+                {name}: {typeof value === 'object' ? JSON.stringify(value) : String(value)}
+              </Text>
+            ))}
+          </ScrollView>
+        )}
+      </Modal>
     </View>
   );
 }
