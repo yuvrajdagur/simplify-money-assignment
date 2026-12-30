@@ -33,3 +33,29 @@
 **What the user sees:** A payment made just after midnight on the 1st can appear in last month. ₹1,23,456 shows as ₹123,456. A dollar amount looks like rupees.
 
 **Fix:** Group by Indian time. Use one Indian money format everywhere and respect the currency.
+
+## 5. Half the records and later changes are ignored (Blocker)
+**Where:** useTransactions.ts, Txn type and load()
+
+**Problem:** The code expects only one record format, but the server sends two. It also never asks for later edits and deletions.
+
+**What the user sees:** Missing names, broken amounts, and old or deleted payments still showing.
+
+**Fix:** Convert both formats into one. Fetch the changes and apply them by ID.
+
+## 6. Screen problems (Should fix)
+**Where:** TrackScreen.tsx; useTransactions.ts, API
+
+**Problem:** List keys use the row position. One error replaces the whole list. There is no offline copy. The server address 10.0.2.2 only works on an Android emulator.
+
+**What the user sees:** Rows may mix up when the list changes. Without internet there is nothing to see, and on a real phone it cannot connect.
+
+**Fix:** Use the payment ID as the key. Keep the list and show a small error with Retry. Save data on the phone. Make the server address configurable.
+
+## Verdict: Request changes
+I would not merge this yet. Fix first:
+1. Wrong totals (bug 3), because users trust these numbers with their money.
+2. Missing and wrong records (bug 5).
+3. Server errors (bug 1).
+
+The split between the data hook and the screen is a good start.
