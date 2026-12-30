@@ -4,3 +4,9 @@ What I chose: wait and retry, up to 5 tries. If the server sends Retry-After, I 
 What I rejected: stopping at the first error.
 Help used: Claude found the cause in server.js and gave me the retry code.
 Still missing: saved offline data and a retry button.
+
+
+- Records came in two formats, so I convert both into one.
+- Own-account transfers are not spending or income.
+- Refunds count as income because that matches the checkpoint. I am not sure this is best for a user.
+- Pending payments are shown but not counted.
