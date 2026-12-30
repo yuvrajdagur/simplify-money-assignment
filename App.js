@@ -25,17 +25,34 @@ async function getJson(url) {
     await sleep(seconds * 1000);
   }
 }
-// Fetch every page. A Map keyed by id means no transaction appears twice.
+// Step 1: get the full list. Step 2: apply later changes.
 async function loadAll() {
   const byId = new Map();
   let cursor = null;
+  let token = null;
+
   do {
     const url = `${API}/v1/transactions?limit=100` +
       (cursor ? `&cursor=${encodeURIComponent(cursor)}` : '');
     const page = await getJson(url);
     page.items.forEach(t => byId.set(t.id, t));
     cursor = page.next_cursor;
+    token = page.sync_token;
   } while (cursor);
+
+  do {
+    const url = `${API}/v1/transactions/changes?since=${encodeURIComponent(token)}&limit=100` +
+      (cursor ? `&cursor=${encodeURIComponent(cursor)}` : '');
+    const page = await getJson(url);
+    page.items.forEach(t => {
+      const old = byId.get(t.id);
+      if (t.deleted) byId.delete(t.id);                 // removed
+      else if (!old || Date.parse(t.updated_at) >= Date.parse(old.updated_at))
+        byId.set(t.id, t);                              // new or newer
+    });
+    cursor = page.next_cursor;
+  } while (cursor);
+
   return [...byId.values()].sort(
     (a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at));
 }
