@@ -2,7 +2,7 @@
 
 A React Native (Expo) screen that shows bank transactions month by month.
 
-Android build: https://expo.dev/accounts/yuvrajdagur/projects/track-app/builds/be1aa144-c3b0-4b79-abdf-fc2e9c1641c0
+Android build: https://expo.dev/accounts/yuvrajdagur/projects/track-app/builds/4ee977ea-cbf8-42ce-868b-f9b12a4dbf0f
 
 ## Run it
 
