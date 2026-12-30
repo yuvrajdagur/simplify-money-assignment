@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { FlatList, Modal, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { File, Paths } from 'expo-file-system';
 
 const API = 'http://192.168.1.19:4010';
 
@@ -39,8 +40,16 @@ const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 // If the server is busy or briefly broken, wait and try again (5 tries).
 async function getJson(url) {
   for (let attempt = 1; ; attempt++) {
-    const res = await fetch(url);
-    if (res.ok) return res.json();
+    // Give up if the server does not answer in 10 seconds
+    const stop = new AbortController();
+    const timer = setTimeout(() => stop.abort(), 10000);
+    let res;
+    try {
+      res = await fetch(url, { signal: stop.signal });
+      if (res.ok) return await res.json();
+    } finally {
+      clearTimeout(timer);
+    }
     const temporary = res.status === 429 || res.status >= 500;
     if (!temporary || attempt === 5) throw new Error('Server error ' + res.status);
     const seconds = Number(res.headers.get('Retry-After')) || attempt;
@@ -79,6 +88,31 @@ async function loadAll() {
   return [...byId.values()].sort((a, b) => b.time - a.time);
 }
 
+// The saved copy on the phone. We write a temporary file first, so that
+// closing the app halfway through cannot destroy the only good copy.
+const savedFile = () => new File(Paths.document, 'payments.json');
+const tempFile = () => new File(Paths.document, 'payments.tmp');
+
+async function readSaved() {
+  for (const file of [savedFile(), tempFile()]) {
+    try {
+      if (file.exists) return JSON.parse(await file.text());
+    } catch {
+      // damaged file: try the next one
+    }
+  }
+  return null;
+}
+
+async function writeSaved(data) {
+  const temp = tempFile();
+  if (!temp.exists) temp.create();
+  temp.write(JSON.stringify(data));
+  const saved = savedFile();
+  if (saved.exists) saved.delete();
+  await temp.move(saved);
+}
+
 // Spent and earned. Own transfers and unfinished payments are not counted.
 function totals(list) {
   let spent = 0;
@@ -107,11 +141,49 @@ export default function App() {
   const [search, setSearch] = useState('');
   const [selected, setSelected] = useState(null); // the tapped payment
 
+  const [refreshing, setRefreshing] = useState(false);
+  const busy = useRef(false); // stops two syncs running at the same time
+
+  // Get fresh data. If it fails, what is on screen stays there.
+  async function refresh(savedAt) {
+    if (busy.current) return;
+    busy.current = true;
+    setRefreshing(true);
+    try {
+      const data = await loadAll();
+      const now = Date.now();
+      setItems(data);
+      setMessage(data.length + ' transactions · Updated ' + when(now));
+      try {
+        await writeSaved({ items: data, savedAt: now });
+      } catch {
+        setMessage('Updated, but could not save a copy on this phone');
+      }
+    } catch (e) {
+      setMessage(savedAt
+        ? 'Offline. Showing data saved on ' + when(savedAt) + '. Pull down to retry.'
+        : 'Could not load. Pull down to retry. (' + e.message + ')');
+    } finally {
+      busy.current = false;
+      setRefreshing(false);
+    }
+  }
+
   useEffect(() => {
-    loadAll()
-      .then(data => { setItems(data); setMessage(data.length + ' transactions'); })
-      .catch(e => setMessage('Could not load: ' + e.message));
+    (async () => {
+      const saved = await readSaved();
+      if (saved) {
+        setItems(saved.items);
+        setMessage('Saved on ' + when(saved.savedAt) + '. Checking for updates...');
+      }
+      await refresh(saved ? saved.savedAt : null);
+    })();
   }, []);
+
+  async function pull() {
+    const saved = await readSaved();
+    await refresh(saved ? saved.savedAt : null);
+  }
 
   const months = [...new Set(items.map(t => t.month))];
   const month = months[index];
@@ -153,6 +225,8 @@ export default function App() {
         key={words ? 'search' : month}
         data={shown}
         keyExtractor={t => t.id}
+        refreshing={refreshing}
+        onRefresh={pull}
         renderItem={({ item }) => (
           <Pressable onPress={() => setSelected(item)} style={{ paddingVertical: 10 }}>
             <Text>{item.merchant}</Text>
