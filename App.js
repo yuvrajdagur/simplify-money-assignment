@@ -3,8 +3,11 @@ import { FlatList, Modal, Pressable, ScrollView, Text, TextInput, View } from 'r
 import { File, Paths } from 'expo-file-system';
 
 import { money, tidy, totals, label, when, applyChange } from './logic';
+import { StatusBar } from 'expo-status-bar';
 
-const API = 'http://192.168.1.3:4010';
+// Can be changed in the app, so it works with any computer
+let API = 'http://192.168.1.3:4010';
+const addressFile = () => new File(Paths.document, 'server.txt');
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
@@ -84,6 +87,7 @@ export default function App() {
   const [message, setMessage] = useState('Loading...');
   const [index, setIndex] = useState(0); // 0 = newest month
   const [search, setSearch] = useState('');
+  const [address, setAddress] = useState(API);
   const [selected, setSelected] = useState(null); // the tapped payment
 
   const [refreshing, setRefreshing] = useState(false);
@@ -116,6 +120,14 @@ export default function App() {
 
   useEffect(() => {
     (async () => {
+      try {
+        if (addressFile().exists) {
+          API = await addressFile().text();
+          setAddress(API);
+        }
+      } catch {
+        // keep the default address
+      }
       const saved = await readSaved();
       if (saved) {
         setItems(saved.items);
@@ -124,6 +136,18 @@ export default function App() {
       await refresh(saved ? saved.savedAt : null);
     })();
   }, []);
+
+  async function connect() {
+    API = address.trim().replace(/\/+$/, '');
+    try {
+      const file = addressFile();
+      if (!file.exists) file.create();
+      file.write(API);
+    } catch {
+      // not being able to remember it should not stop the sync
+    }
+    await pull();
+  }
 
   async function pull() {
     const saved = await readSaved();
@@ -142,7 +166,19 @@ export default function App() {
 
   return (
     <View style={{ flex: 1, paddingTop: 50, paddingHorizontal: 16 }}>
+            <StatusBar style="dark" />
       <Text>{message}</Text>
+      <TextInput
+        value={address}
+        onChangeText={setAddress}
+        onSubmitEditing={connect}
+        autoCapitalize="none"
+        autoCorrect={false}
+        keyboardType="url"
+        placeholder="Server address, like http://192.168.1.3:4010"
+        placeholderTextColor="#777"
+        style={{ borderWidth: 1, borderRadius: 8, padding: 10, marginTop: 10, color: '#000' }}
+      />
       <TextInput
         value={search}
         onChangeText={setSearch}
